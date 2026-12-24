@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Пузик: от шарика до Солнца</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; overflow:hidden; }
+  body {
+    font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background: radial-gradient(circle at 50% 20%, #1a1a3e 0%, #0a0a1a 60%, #000 100%);
+    color:#fff; display:flex; flex-direction:column; user-select:none;
+  }
+  #stars { position:fixed; inset:0; pointer-events:none; z-index:0; }
+
+  /* Верхняя панель */
+  #top {
+    position:relative; z-index:5; padding:12px 16px 6px;
+    display:flex; justify-content:space-between; align-items:flex-start;
+  }
+  #size { font-size:15px; font-weight:700; }
+  #size span { color:#ffd93d; font-size:20px; }
+  #temp {
+    margin-top:4px; font-size:13px; font-weight:700;
+    display:flex; align-items:center; gap:5px;
+    transition: color .4s;
+  }
+  #temp .dot {
+    width:8px; height:8px; border-radius:50%;
+    box-shadow:0 0 8px currentColor;
+  }
+  #compare {
+    font-size:13px; opacity:.85; background:rgba(255,255,255,.08);
+    padding:4px 10px; border-radius:20px; max-width:55%;
+    text-align:right; line-height:1.2;
+  }
+
+  /* Сцена с шариком */
+  #stage {
+    flex:1; position:relative; display:flex; align-items:center;
+    justify-content:center; z-index:2; overflow:hidden;
+  }
+  #ball {
+    border-radius:50%;
+    cursor:pointer; position:relative; overflow:visible;
+    will-change: transform, box-shadow;
+    transition: box-shadow .4s ease, filter .4s ease;
+  }
+  #ball::before {
+    content:"";
+    position:absolute; inset:-14%;
+    border-radius:50%;
+    background: radial-gradient(circle, rgba(255,140,0,.0), transparent 70%);
+    filter: blur(8px);
+    z-index:-1;
+    pointer-events:none;
+    transition: background .4s;
+  }
+  #ball:active { filter:brightness(1.25); }
+
+  /* Волоски */
+  .hair {
+    position:absolute;
+    width:2px;
+    border-radius:2px;
+    transform-origin: center bottom;
+    z-index:2;
+    pointer-events:none;
+    transition: opacity .3s;
+  }
+
+  /* Тепловые волны (при высоких температурах) */
+  .heatwave {
+    position:absolute;
+    border-radius:50%;
+    pointer-events:none;
+    border:2px solid rgba(255,120,0,.35);
+    animation: heatPulse 2s ease-out infinite;
+    z-index:1;
+  }
+  @keyframes heatPulse {
+    0%   { transform:scale(1);   opacity:.6; }
+    100% { transform:scale(1.6); opacity:0; }
+  }
+
+  /* Всплывающий клик */
+  .float {
+    position:absolute; font-weight:800; color:#ffd93d;
+    pointer-events:none; z-index:20; animation:floatUp .8s ease-out forwards;
+    text-shadow:0 0 8px rgba(255,200,0,.8);
+  }
+  @keyframes floatUp {
+    0% { transform:translateY(0) scale(1); opacity:1; }
+    100% { transform:translateY(-70px) scale(1.4); opacity:0; }
+  }
+
+  /* Панель бустов */
+  #boosts {
+    position:relative; z-index:5; padding:0 12px 8px;
+    display:flex; gap:8px; justify-content:center; flex-wrap:wrap;
+  }
+  .boost {
+    background:linear-gradient(135deg,#ff6b6b,#c92a2a);
+    border:none; color:#fff; font-weight:700; font-size:12px;
+    padding:9px 14px; border-radius:14px; cursor:pointer;
+    box-shadow:0 4px 0 #7a1a1a; transition:.15s; position:relative;
+  }
+  .boost:active { transform:translateY(3px); box-shadow:0 1px 0 #7a1a1a; }
+  .boost:disabled { opacity:.4; filter:grayscale(1); }
+  .boost small { display:block; font-size:9px; opacity:.85; font-weight:500; }
+
+  /* Магазин */
+  #shop {
+    position:relative; z-index:5; background:rgba(10,10,25,.92);
+    border-top:1px solid rgba(255,255,255,.12);
+    backdrop-filter:blur(10px);
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+    max-height:30vh; overflow-y:auto;
+  }
+  #shop h3 { font-size:12px; text-transform:uppercase; opacity:.6;
+    letter-spacing:1px; margin-bottom:8px; }
+  .upg {
+    display:flex; align-items:center; gap:10px; width:100%;
+    background:rgba(255,255,255,.07); border:none; color:#fff;
+    padding:10px 12px; border-radius:14px; margin-bottom:7px;
+    cursor:pointer; text-align:left; transition:.15s;
+  }
+  .upg:active { background:rgba(255,255,255,.15); }
+  .upg:disabled { opacity:.45; }
+  .upg .ico { font-size:22px; }
+  .upg .txt { flex:1; }
+  .upg .name { font-weight:700; font-size:13px; }
+  .upg .desc { font-size:10px; opacity:.7; }
+  .upg .price { font-weight:800; color:#ffd93d; font-size:13px; white-space:nowrap; }
+
+  /* Уведомление */
+  #toast {
+    position:fixed; top:50%; left:50%; transform:translate(-50%,-50%) scale(0);
+    background:linear-gradient(135deg,#ffd93d,#ff8f1f); color:#1a1a1a;
+    padding:18px 26px; border-radius:20px; font-weight:800; text-align:center;
+    z-index:100; box-shadow:0 10px 40px rgba(255,200,0,.5);
+    transition:transform .35s cubic-bezier(.34,1.56,.64,1);
+    pointer-events:none;
+  }
+  #toast.show { transform:translate(-50%,-50%) scale(1); }
+  #toast .big { font-size:17px; }
+  #toast .sub { font-size:12px; opacity:.75; margin-top:4px; font-weight:600; }
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+
+<div id="top">
+  <div>
+    <div id="size">Размер: <span id="sizeVal">1 см</span></div>
+    <div id="temp"><span class="dot">●</span><span id="tempVal">−200 °C</span></div>
+  </div>
+  <div id="compare">Волосатый шарик</div>
+</div>
+
+<div id="stage">
+  <div id="ball"></div>
+</div>
+
+<div id="boosts"></div>
+
+<div id="shop">
+  <h3>🛒 Улучшения</h3>
+  <div id="shopList"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const tg = window.Telegram?.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+
+/* ================= СТАДИИ ================= */
+const STAGES = [
+  { s:0.0001,   name:"Пылинка",             emoji:"·",  color:"#8a8a8a" },
+  { s:0.001,    name:"Крупинка песка",      emoji:"•",  color:"#b7a98c" },
+  { s:0.01,     name:"Бусинка",             emoji:"🔵", color:"#7a9cc9" },
+  { s:0.1,      name:"Горошина",            emoji:"🟢", color:"#8bc97a" },
+  { s:0.5,      name:"Волосатый шарик 🟤",  emoji:"🟤", color:"#a06b3a" },
+  { s:2,        name:"Вишня",               emoji:"🍒", color:"#d43d5a" },
+  { s:5,        name:"Яблоко",              emoji:"🍎", color:"#e0473f" },
+  { s:15,       name:"Апельсин",            emoji:"🍊", color:"#f59b2c" },
+  { s:30,       name:"Арбуз",               emoji:"🍉", color:"#3f9e4d" },
+  { s:50,       name:"Баскетбольный мяч",   emoji:"🏀", color:"#e07a1f" },
+  { s:100,      name:"Кот",                 emoji:"🐈", color:"#c9a15a" },
+  { s:150,      name:"Собака",              emoji:"🐕", color:"#b0743f" },
+  { s:180,      name:"Человек",             emoji:"🧍", color:"#d9a878" },
+  { s:400,      name:"Машина",              emoji:"🚗", color:"#4a7db5" },
+  { s:1000,     name:"Слон",                emoji:"🐘", color:"#9aa0a8" },
+  { s:3000,     name:"Дом",                 emoji:"🏠", color:"#b8855a" },
+  { s:10000,    name:"Стадион",             emoji:"🏟️", color:"#7fb0d9" },
+  { s:50000,    name:"Гора Эверест",        emoji:"🏔️", color:"#e8eef5" },
+  { s:200000,   name:"Небоскрёб Бурдж-Халифа", emoji:"🏢", color:"#a9c1d9" },
+  { s:1000000,  name:"Астероид",            emoji:"☄️", color:"#8c8578" },
+  { s:10000000, name:"Луна",                emoji:"🌙", color:"#d8d8d0" },
+  { s:100000000,name:"Марс",                emoji:"🔴", color:"#c1440e" },
+  { s:1e9,      name:"Земля",               emoji:"🌍", color:"#2e7bd6" },
+  { s:1e10,     name:"Юпитер",              emoji:"🪐", color:"#d9a066" },
+  { s:1e12,     name:"Солнце",              emoji:"☀️", color:"#ffcf33" },
+  { s:1e14,     name:"Сверхгигант",         emoji:"🌟", color:"#ffb347" },
+  { s:1e18,     name:"Галактика",           emoji:"🌌", color:"#8f7bff" },
+  { s:1e22,     name:"Вселенная",           emoji:"✨", color:"#ffffff" }
+];
+
+/* ================= ТЕМПЕРАТУРА ================= */
+/* Физическая модель: чем больше шар, тем сильнее гравитационное сжатие
+   → тем горячее. На стадии «Солнце» — 15 млн °C (ядро),
+   дальше — растём до температур сверхгигантов и «Вселенной». */
+function temperatureOf(cm) {
+  // логарифмическая интерполяция между контрольными точками (log10 см → °C)
+  // [размер в см, температура в °C]
+  const K = [
+    [0.5,     -200],   // волосатый шарик — космический холод
+    [5,        -80],
+    [100,       15],   // кот — комнатная
+    [1000,     -50],   // слон — аномалия (гигант остывает снаружи)
+    [1e6,      200],   // астероид
+    [1e7,     -150],   // Луна — холодная поверхность
+    [1e8,    -60],
+    [1e9,       15],   // Земля — средняя
+    [1e10,    -140],   // Юпитер — газовая, холодная
+    [1e12,  15000000], // Солнце — ядро, 15 млн °C
+    [1e14, 100000000], // Сверхгигант — 100 млн °C
+    [1e18, 1000000000],// Галактика — млрд °C
+    [1e22, 1e13]       // Вселенная — триллионы °C
+  ];
+  const x = Math.log10(Math.max(cm, 0.1));
+  if (x <= Math.log10(K[0][0])) return K[0][1];
+  if (x >= Math.log10(K[K.length-1][0])) return K[K.length-1][1];
+  for (let i=0;i<K.length-1;i++) {
+    const x1 = Math.log10(K[i][0]), x2 = Math.log10(K[i+1][0]);
+    if (x >= x1 && x <= x2) {
+      const t = (x - x1) / (x2 - x1);
+      // линейная интерполяция температуры (для наглядности)
+      return K[i][1] + (K[i+1][1] - K[i][1]) * t;
+    }
+  }
+  return K[K.length-1][1];
+}
+
+function fmtTemp(t) {
+  if (t >= 1e9) return (t/1e9).toFixed(1) + " млрд °C";
+  if (t >= 1e6) return (t/1e6).toFixed(1) + " млн °C";
+  if (t >= 1000) return Math.round(t).toLocaleString("ru") + " °C";
+  if (t >= 0) return Math.round(t) + " °C";
+  return Math.round(t) + " °C";
+}
+
+/* Цвет индикатора температуры */
+function tempColor(t) {
+  if (t < -100) return "#7fd0ff";   // лёд
+  if (t < 0)    return "#a9d8ff";   // холод
+  if (t < 50)   return "#8fe0a0";   // комфорт
+  if (t < 500)  return "#ffd93d";   // тепло
+  if (t < 5000) return "#ff8f1f";   // горячо
+  if (t < 1e6)  return "#ff5e3a";   // очень горячо
+  if (t < 1e9)  return "#ff2d8a";   // плазма
+  return "#c77dff";                 // божественно
+}
+
+/* ================= ФОРМАТ РАЗМЕРА ================= */
+function fmtSize(cm) {
+  if (cm < 100) return cm.toFixed(cm < 1 ? 2 : 1) + " см";
+  if (cm < 100000) return (cm/100).toFixed(2) + " м";
+  if (cm < 1e8) return (cm/1e5).toFixed(2) + " км";
+  if (cm < 1.5e13) return (cm/1.496e13).toFixed(3) + " а.е.";
+  if (cm < 9.46e17) return (cm/9.46e17).toFixed(3) + " св. лет";
+  return (cm/9.46e17).toExponential(2) + " св. лет";
+}
+
+/* ================= СОСТОЯНИЕ ================= */
+let state = {
+  size: 0.5,
+  clickPower: 0.25,
+  autoGrowth: 0,
+  critChance: 0.05,
+  critMult: 5,
+  totalClicks: 0,
+  upgrades: {}
+};
+
+/* ================= УЛУЧШЕНИЯ ================= */
+const UPGRADES = [
+  { id:"click", ico:"👆", name:"Сила клика",   desc:"+0.25 за клик",    base:10,  scale:1.25, mult:(l)=>0.25*l },
+  { id:"auto",  ico:"⚙️", name:"Авто-рост",    desc:"+0.05 /сек",       base:25,  scale:1.3,  mult:(l)=>0.05*l },
+  { id:"crit",  ico:"💥", name:"Шанс крита",   desc:"+3% шанс x5",      base:100, scale:1.6,  mult:(l)=>0.03*l },
+  { id:"power", ico:"🚀", name:"Мощь клика",   desc:"x1.2 к клику",     base:500, scale:2.5,  mult:(l)=>Math.pow(1.2,l) }
+];
+function upgPrice(u) {
+  const lv = state.upgrades[u.id] || 0;
+  return Math.floor(u.base * Math.pow(u.scale, lv));
+}
+
+/* ================= ШАРИК ================= */
+const ballEl = document.getElementById("ball");
+const stageEl = document.getElementById("stage");
+
+function makeHairs(count) {
+  ballEl.querySelectorAll(".hair").forEach(h=>h.remove());
+  for (let i=0; i<count; i++) {
+    const h = document.createElement("div");
+    h.className = "hair";
+    const len = 10 + Math.random()*14;
+    h.style.height = len + "px";
+    h.dataset.angle = (i/count)*360 + (Math.random()*6-3);
+    h.dataset.len = len;
+    // цвет волос зависит от стадии (задаётся в updateVisual)
+    ballEl.appendChild(h);
+  }
+}
+
+function layoutHairs() {
+  const r = ballEl.clientWidth / 2;
+  if (!r) return;
+  ballEl.querySelectorAll(".hair").forEach(h=>{
+    const a = parseFloat(h.dataset.angle) * Math.PI/180;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    h.style.left = "50%";
+    h.style.top  = "50%";
+    h.style.transform =
+      `translate(-50%,-50%) translate(${x}px, ${y}px) rotate(${a + Math.PI/2}rad)`;
+  });
+}
+
+let hairCount = 0;
+function updateVisual() {
+  const log = Math.log10(Math.max(state.size, 0.1));
+  const norm = Math.min(Math.max((log + 1) / 14, 0), 1);
+  const px = 40 + norm * 220;
+  ballEl.style.width = px + "px";
+  ballEl.style.height = px + "px";
+
+  const st = currentStage();
+  const c = st.color;
+  const temp = temperatureOf(state.size);
+  const tColor = tempColor(temp);
+
+  // Цвет шарика: базовый цвет стадии + тёплый оттенок при высокой температуре
+  let baseColor = c;
+  if (temp > 500)   baseColor = blend(c, "#ff6a00", 0.35);
+  if (temp > 5000)  baseColor = blend(c, "#ff2d00", 0.55);
+  if (temp > 1e6)   baseColor = blend(c, "#ff0055", 0.65);
+  if (temp > 1e9)   baseColor = blend(c, "#c77dff", 0.7);
+
+  ballEl.style.background =
+    `radial-gradient(circle at 35% 30%, ${lighten(baseColor,30)}, ${baseColor} 60%, ${darken(baseColor,40)})`;
+  ballEl.style.boxShadow =
+    `0 0 ${30+norm*60}px ${tColor}88, inset -10px -10px ${20+norm*30}px rgba(0,0,0,.5)`;
+
+  // Ореол пушистости для ранних стадий
+  if (state.size < 100) {
+    ballEl.style.setProperty("--halo", "1");
+    ballEl.classList.add("hot"); // просто для селектора, не обязателен
+  } else {
+    ballEl.style.setProperty("--halo", "0");
+  }
+
+  // Шерсть: пока шарик не «Кот» — он волосатый
+  const wantHairs = state.size < 100 ? 36 : state.size < 400 ? 18 : 0;
+  if (wantHairs !== hairCount) {
+    hairCount = wantHairs;
+    makeHairs(wantHairs);
+  }
+  // цвет волос: тёмный корень → светлый кончик, зависит от стадии
+  const hairGrad = `linear-gradient(to top, ${darken(baseColor,35)}, ${lighten(baseColor,25)})`;
+  ballEl.querySelectorAll(".hair").forEach(h=>{ h.style.background = hairGrad; });
+
+  // Тепловые волны (при жаре)
+  ballEl.querySelectorAll(".heatwave").forEach(w=>w.remove());
+  if (temp > 500) {
+    const waves = temp > 1e6 ? 3 : temp > 5000 ? 2 : 1;
+    for (let i=0;i<waves;i++) {
+      const w = document.createElement("div");
+      w.className = "heatwave";
+      w.style.inset = `-${8 + i*10}%`;
+      w.style.animationDelay = (i*0.6) + "s";
+      w.style.borderColor = tColor + "55";
+      ballEl.appendChild(w);
+    }
+  }
+
+  // UI
+  document.getElementById("sizeVal").textContent = fmtSize(state.size);
+  document.getElementById("compare").textContent = st.emoji + " " + st.name;
+  const tempEl = document.getElementById("tempVal");
+  const dotEl = document.querySelector("#temp .dot");
+  tempEl.textContent = fmtTemp(temp);
+  tempEl.style.color = tColor;
+  dotEl.style.color = tColor;
+
+  // Отложенный layout — после того как браузер отрисовал размер
+  requestAnimationFrame(layoutHairs);
+}
+
+function currentStage() {
+  let idx = 0;
+  for (let i=0;i<STAGES.length;i++) if (state.size >= STAGES[i].s) idx = i;
+  return STAGES[idx];
+}
+
+/* Цветовые утилиты */
+function blend(a, b, t) {
+  const A = parseInt(a.slice(1),16), B = parseInt(b.slice(1),16);
+  const ar=(A>>16)&255, ag=(A>>8)&255, ab=A&255;
+  const br=(B>>16)&255, bg=(B>>8)&255, bb=B&255;
+  const r=Math.round(ar+(br-ar)*t), g=Math.round(ag+(bg-ag)*t), bl=Math.round(ab+(bb-ab)*t);
+  return "#"+((1<<24)+(r<<16)+(g<<8)+bl).toString(16).slice(1);
+}
+function lighten(hex,p){ return shade(hex,p); }
+function darken(hex,p){ return shade(hex,-p); }
+function shade(hex,p) {
+  const n = parseInt(hex.slice(1),16);
+  let r=((n>>16)&255)+p, g=((n>>8)&255)+p, b=(n&255)+p;
+  r=Math.max(0,Math.min(255,r)); g=Math.max(0,Math.min(255,g)); b=Math.max(0,Math.min(255,b));
+  return "#"+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+}
+
+/* ================= КЛИК ================= */
+ballEl.addEventListener("pointerdown", (e)=>{
+  let gain = state.clickPower;
+  const isCrit = Math.random() < state.critChance;
+  if (isCrit) gain *= state.critMult;
+  if (activeBuffs.mega > 0) gain *= 5;
+  if (activeBuffs.double > 0) gain *= 2;
+  state.size += gain;
+  state.totalClicks++;
+
+  const rect = stageEl.getBoundingClientRect();
+  const f = document.createElement("div");
+  f.className = "float";
+  f.textContent = (isCrit ? "💥 " : "+") + fmtSize(gain).replace(" св. лет","");
+  if (isCrit) f.style.color = "#ff5e5e";
+  f.style.left = (e.clientX - rect.left) + "px";
+  f.style.top  = (e.clientY - rect.top) + "px";
+  stageEl.appendChild(f);
+  setTimeout(()=>f.remove(), 800);
+
+  checkStage();
+  updateVisual();
+  updateShop();
+});
+
+/* ================= БУСТЫ ================= */
+const activeBuffs = { mega:0, double:0, auto:0 };
+const BOOSTS = [
+  { id:"mega",   ico:"⚡", name:"Мега-клик",   dur:10, cd:45, desc:"x5 на 10с" },
+  { id:"double", ico:"💰", name:"Двойной рост", dur:30, cd:90, desc:"x2 на 30с" },
+  { id:"auto",   ico:"🌪️", name:"Авто-вихрь",  dur:15, cd:120,desc:"+5x авто на 15с" }
+];
+const cooldowns = {};
+
+function renderBoosts() {
+  const box = document.getElementById("boosts");
+  box.innerHTML = "";
+  BOOSTS.forEach(b=>{
+    const btn = document.createElement("button");
+    btn.className = "boost";
+    const cd = cooldowns[b.id] || 0;
+    btn.disabled = cd > 0 || activeBuffs[b.id] > 0;
+    const left = activeBuffs[b.id] > 0 ? Math.ceil(activeBuffs[b.id]) + "с" :
+                 cd > 0 ? "⏳"+Math.ceil(cd)+"с" : "готов";
+    btn.innerHTML = `${b.ico} ${b.name}<small>${b.desc} · ${left}</small>`;
+    btn.onclick = ()=>useBoost(b);
+    box.appendChild(btn);
+  });
+}
+function useBoost(b) {
+  if ((cooldowns[b.id]||0) > 0 || activeBuffs[b.id] > 0) return;
+  activeBuffs[b.id] = b.dur;
+  cooldowns[b.id] = b.cd;
+  if (tg) tg.HapticFeedback?.impactOccurred("medium");
+  renderBoosts();
+}
+
+/* ================= МАГАЗИН ================= */
+function updateShop() {
+  const list = document.getElementById("shopList");
+  list.innerHTML = "";
+  UPGRADES.forEach(u=>{
+    const lv = state.upgrades[u.id] || 0;
+    const price = upgPrice(u);
+    const btn = document.createElement("button");
+    btn.className = "upg";
+    btn.disabled = state.size < price;
+    btn.innerHTML = `
+      <span class="ico">${u.ico}</span>
+      <span class="txt">
+        <span class="name">${u.name} <small style="opacity:.5">ур.${lv}</small></span>
+        <span class="desc">${u.desc}</span>
+      </span>
+      <span class="price">${fmtSize(price)}</span>`;
+    btn.onclick = ()=>{
+      if (state.size < price) return;
+      state.size -= price;
+      state.upgrades[u.id] = lv + 1;
+      applyUpgrades();
+      if (tg) tg.HapticFeedback?.notificationOccurred("success");
+      updateShop(); updateVisual();
+    };
+    list.appendChild(btn);
+  });
+}
+
+function applyUpgrades() {
+  const c = state.upgrades.click || 0;
+  const a = state.upgrades.auto  || 0;
+  const cr = state.upgrades.crit  || 0;
+  const p = state.upgrades.power  || 0;
+  state.clickPower = 0.25 + 0.25*c;
+  state.clickPower *= Math.pow(1.2, p);
+  state.autoGrowth = 0.05 * a;
+  state.critChance = 0.05 + 0.03*cr;
+}
+
+/* ================= УРОВНИ ================= */
+let lastNotifiedStage = -1;
+function checkStage() {
+  const st = currentStage();
+  const idx = STAGES.indexOf(st);
+  if (idx !== lastNotifiedStage) {
+    if (lastNotifiedStage !== -1) {
+      const t = document.getElementById("toast");
+      t.innerHTML = `<div class="big">${st.emoji} ${st.name}</div>
+                     <div class="sub">Температура: ${fmtTemp(temperatureOf(state.size))}</div>`;
+      t.classList.add("show");
+      if (tg) tg.HapticFeedback?.notificationOccurred("warning");
+      setTimeout(()=>t.classList.remove("show"), 2200);
+    }
+    lastNotifiedStage = idx;
+  }
+}
+
+/* ================= ЦИКЛ ================= */
+let lastT = performance.now();
+function loop(now) {
+  const dt = Math.min((now - lastT)/1000, 1);
+  lastT = now;
+
+  let auto = state.autoGrowth;
+  if (activeBuffs.auto > 0) auto *= 5;
+  if (activeBuffs.double > 0) auto *= 2;
+  if (auto > 0) state.size += auto * dt;
+
+  for (const k in activeBuffs) if (activeBuffs[k] > 0) activeBuffs[k] -= dt;
+  for (const k in cooldowns)  if (cooldowns[k] > 0) cooldowns[k] -= dt;
+
+  checkStage();
+  updateVisual();
+  if (Math.floor(now/250) !== window._lastShopTick) {
+    window._lastShopTick = Math.floor(now/250);
+    updateShop();
+    renderBoosts();
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ================= СОХРАНЕНИЕ ================= */
+function save() {
+  try { localStorage.setItem("puzik_v2", JSON.stringify(state)); } catch(e){}
+  if (tg?.CloudStorage) {
+    tg.CloudStorage.setItem("puzik_v2", JSON.stringify(state)).catch(()=>{});
+  }
+}
+function load() {
+  try {
+    const raw = localStorage.getItem("puzik_v2");
+    if (raw) { state = Object.assign(state, JSON.parse(raw)); }
+    applyUpgrades();
+  } catch(e){}
+  if (tg?.CloudStorage) {
+    tg.CloudStorage.getItem("puzik_v2", (err, val)=>{
+      if (!err && val) { state = Object.assign(state, JSON.parse(val)); applyUpgrades(); updateShop(); }
+    });
+  }
+}
+
+/* ================= ЗВЁЗДЫ ФОН ================= */
+const canvas = document.getElementById("stars");
+const ctx = canvas.getContext("2d");
+let stars = [];
+function resizeStars() {
+  canvas.width = innerWidth; canvas.height = innerHeight;
+  stars = Array.from({length:70}, ()=>({
+    x:Math.random()*canvas.width, y:Math.random()*canvas.height,
+    r:Math.random()*1.5+0.3, s:Math.random()*0.02+0.005, o:Math.random()*0.7+0.2
+  }));
+}
+function drawStars() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  for (const s of stars) {
+    s.o += s.s * (Math.random()>0.5?1:-1);
+    s.o = Math.max(0.1, Math.min(0.9, s.o));
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+    ctx.fillStyle = `rgba(255,255,255,${s.o})`;
+    ctx.fill();
+  }
+  requestAnimationFrame(drawStars);
+}
+
+/* ================= СТАРТ ================= */
+load();
+resizeStars(); drawStars();
+window.addEventListener("resize", ()=>{ resizeStars(); layoutHairs(); });
+applyUpgrades();
+updateVisual(); updateShop(); renderBoosts();
+requestAnimationFrame(()=>{ updateVisual(); layoutHairs(); });
+requestAnimationFrame(loop);
+setInterval(save, 5000);
+window.addEventListener("beforeunload", save);
+document.addEventListener("visibilitychange", ()=>{ if (document.hidden) save(); });
+</script>
+</body>
+</html>
